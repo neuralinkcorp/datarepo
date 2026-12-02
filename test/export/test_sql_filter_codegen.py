@@ -203,3 +203,33 @@ class TestSqlFilterCodegen:
             ]
         )
         assert _extract_filters_arg(code) == "name is null"
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            {"unexpected": 1},
+            [1, {"unexpected": 1}],
+        ],
+    )
+    def test_unsupported_filter_value_shows_placeholder(
+        self, generate_sql_filter, value
+    ):
+        """Regression test for https://github.com/neuralinkcorp/datarepo/issues/80:
+        a value with no SQL literal form (a dict, or a list containing one) used to
+        be stringified via JavaScript's default Object.toString(), rendering the
+        literal text "[object Object]" into the generated SQL instead of falling
+        back to the same placeholder the Filter(...) snippet already uses.
+        """
+        operator = "in" if isinstance(value, list) else "="
+        code = generate_sql_filter(
+            [
+                {
+                    "column_name": "meta",
+                    "operator": operator,
+                    "type_annotation": None,
+                    "value": value,
+                }
+            ]
+        )
+        assert code == "# cannot render this filter value"
+        assert "[object Object]" not in code

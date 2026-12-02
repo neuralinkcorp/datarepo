@@ -67,14 +67,19 @@ function escapeSqlLikeValue(value: string): string {
 // Renders a single scalar (non-array) partition value as a SQL literal, quoting and escaping
 // it when it is a string regardless of what type_annotation claims (e.g. "large_string" or a
 // date-typed string column still need quotes).
-function formatSqlScalar(value: unknown, isString: boolean): string {
+// Returns null when the value has no SQL literal form (e.g. a plain object), so the
+// caller can fall back to the same "cannot render this filter value" placeholder used
+// by the Filter(...) snippet, instead of stringifying it via JavaScript's default
+// Object.prototype.toString() into the literal text "[object Object]".
+function formatSqlScalar(value: unknown, isString: boolean): string | null {
+  if (value !== null && typeof value === 'object') return null
   if (typeof value === 'string' || isString) {
     return `'${escapeSqlString(String(value))}'`
   }
   return `${value}`
 }
 
-function formatSqlPredicate(partition: ExportedTablePartition): string {
+function formatSqlPredicate(partition: ExportedTablePartition): string | null {
   const operator = partitionOperator(partition)
   if (operator === 'is null' || operator === 'is not null') {
     return `${partition.column_name} ${operator}`
@@ -85,9 +90,11 @@ function formatSqlPredicate(partition: ExportedTablePartition): string {
   if (operator === 'in' || operator === 'not in') {
     const values = Array.isArray(partition.value) ? partition.value : [partition.value]
     const rendered = values.map((v) => formatSqlScalar(v, isStringPartition(partition)))
+    if (rendered.some((v) => v === null)) return null
     return `${partition.column_name} ${operator} (${rendered.join(', ')})`
   }
   const value = formatSqlScalar(partition.value, isStringPartition(partition))
+  if (value === null) return null
   return `${partition.column_name} ${operator} ${value}`
 }
 
@@ -140,7 +147,9 @@ export function genTableCode({ catalog, database, table, formatSqlFilter }: GenT
 
   if (table.partitions.length !== 0) {
     if (formatSqlFilter) {
-      const stringFilter = table.partitions.map(formatSqlPredicate).join(' and ');
+      const predicates = table.partitions.map(formatSqlPredicate)
+      if (predicates.some((p) => p === null)) return '# cannot render this filter value'
+      const stringFilter = predicates.join(' and ');
       // JSON string escaping produces a valid Python double-quoted string literal for any
       // value (including one containing embedded '"' or '\', which would otherwise end the
       // Python string early), since Python accepts the same \", \\, and \uXXXX escapes JSON does.
