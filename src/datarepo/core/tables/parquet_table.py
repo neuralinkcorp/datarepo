@@ -1,5 +1,6 @@
 # mypy: disable-error-code=override
 
+import posixpath
 from os import path
 from typing import Any, Optional, Sequence
 
@@ -343,7 +344,12 @@ class ParquetTable(TableProtocol):
                 f"Not enough partitions specified, missing: {partition_names}"
             )
 
-        return path.join(uri_with_prefix, self.parquet_file_name)
+        return self._join_path(uri_with_prefix, self.parquet_file_name)
+
+    def _join_path(self, base: str, component: str) -> str:
+        if str(self.uri).startswith("s3://"):
+            return posixpath.join(base, component)
+        return path.join(base, component)
 
     def _build_uri_from_filters(
         self,
@@ -420,7 +426,7 @@ class ParquetTable(TableProtocol):
                     partition.column + "=" + str(partition_filter.value)
                 )
 
-            uri = path.join(uri, partition_component)
+            uri = self._join_path(uri, partition_component)
 
             # remove the partition and filter since it's been applied
             # technically might not need to remove the partitions,
@@ -439,7 +445,7 @@ class ParquetTable(TableProtocol):
                 filters = [[]]
                 break
 
-        uri = path.join(
+        uri = self._join_path(
             uri, ""
         )  # trailing slash prevents inclusion of partitions that are subsets of other partitions
 
