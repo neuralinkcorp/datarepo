@@ -1,3 +1,4 @@
+import ntpath
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -493,3 +494,22 @@ class TestParquetTable:
         assert partitions == expected_partitions
         assert new_filters == expected_filters
         assert applied_filters == expected_applied_filters
+
+    @pytest.mark.parametrize(
+        ("base", "prefix", "fragment"),
+        [
+            ("s3://bucket/data", "s3://bucket/data/1/2/", "1/2/df.parquet"),
+            (r"C:\data", "C:\\data\\1\\2\\", r"1\2\df.parquet"),
+        ],
+    )
+    def test_windows_partition_paths(self, monkeypatch, base, prefix, fragment):
+        monkeypatch.setattr("datarepo.core.tables.parquet_table.path", ntpath)
+        table = ParquetTable(
+            name="test",
+            uri=base,
+            partitioning=[Partition("run", pl.Int32), Partition("part", pl.Int32)],
+        )
+        filters = [Filter("run", "=", 1), Filter("part", "=", 2)]
+
+        assert table._build_uri_from_filters([filters])[0] == prefix
+        assert table.build_file_fragment(filters) == fragment
