@@ -135,6 +135,27 @@ class TestUtil:
                 ),
                 "(ts_utc_col < '2024-01-01 13:00:00+00:00')",
             ),
+            # None is SQL NULL, not the identifier or string 'None'
+            (test_schema, Filter("str_col", "=", None), "(str_col = NULL)"),
+            (test_schema, Filter("int_col", "=", None), "(int_col = NULL)"),
+            (
+                test_schema,
+                Filter("str_col", "in", ("apple", None)),
+                "(str_col in ('apple', NULL))",
+            ),
+            (
+                test_schema,
+                Filter("int_col", "not in", (1, None)),
+                "(int_col not in (1, NULL))",
+            ),
+            (test_schema, Filter("date_col", "=", None), "(date_col = NULL)"),
+            (test_schema, Filter("ts_col", "=", None), "(ts_col = NULL)"),
+            (
+                test_schema,
+                Filter("list_str_col", "includes", None),
+                "(array_contains(list_str_col, NULL))",
+            ),
+            (test_schema, Filter("str_col", "=", "None"), "(str_col = 'None')"),
         ],
     )
     def test_filter_to_expr(self, schema: pa.Schema, f: Filter, expected: str):

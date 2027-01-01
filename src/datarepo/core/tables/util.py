@@ -282,6 +282,11 @@ def value_to_sql_expr(value: Any, value_type: pa.DataType) -> str:
     Returns:
         str: SQL expression string representing the value.
     """
+    if value is None:
+        # Python None is SQL NULL. str(None) is the identifier/string
+        # 'None', which silently matches the literal "None" on strings
+        # and raises DeltaError: No field named "None" on other types.
+        return "NULL"
     if isinstance(value, list | tuple):
         elements_str = ", ".join(
             value_to_sql_expr(element, value_type) for element in value
