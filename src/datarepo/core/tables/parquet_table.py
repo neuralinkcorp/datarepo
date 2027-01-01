@@ -117,6 +117,11 @@ def _filter_to_expr(filter: Filter) -> pl.Expr:
     Returns:
         pl.Expr: A polars expression that represents the filter condition.
     """
+    if filter.operator in ("=", "!=", "<", "<=", ">", ">=") and filter.value is None:
+        # SQL three-valued logic: comparing to NULL is unknown, so no rows.
+        # Keep a column reference so a missing column still raises.
+        column = pl.col(filter.column)
+        return column.is_null() & column.is_not_null()
     if filter.operator == "=":
         return pl.col(filter.column) == filter.value
     elif filter.operator == "!=":
@@ -138,6 +143,15 @@ def _filter_to_expr(filter: Filter) -> pl.Expr:
                 column = pl.col(filter.column)
                 return column.is_null() | column.is_not_null()
             expr = expr.fill_null(False)
+        elif (
+            filter.operator == "not in"
+            and isinstance(filter.value, (list, tuple))
+            and any(v is None for v in filter.value)
+        ):
+            # SQL: NOT IN with NULL is unknown for every row. Parquet
+            # previously ignored None in the list; align with SQL.
+            column = pl.col(filter.column)
+            return column.is_null() & column.is_not_null()
         return expr if filter.operator == "in" else ~expr
     elif filter.operator == "is null":
         return pl.col(filter.column).is_null()
@@ -429,6 +443,14 @@ class ParquetTable(TableProtocol):
 
             if partition_filter is None:
                 continue
+
+            if partition_filter.value is None:
+                # None is SQL NULL, not the path segment str(None) == "None".
+                # Leave the residual filter for three-valued evaluation and
+                # do not enable hive parsing of DIRECTORY paths.
+                if self.partitioning_scheme != PartitioningScheme.HIVE:
+                    partitions.clear()
+                break
 
             if self.partitioning_scheme == PartitioningScheme.DIRECTORY:
                 partition_component = str(partition_filter.value)
